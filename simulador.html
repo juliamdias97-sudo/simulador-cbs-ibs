@@ -138,7 +138,7 @@ td.err{color:var(--err);white-space:normal;text-align:left;font-size:12.5px}
 </head>
 <body>
 <header>
-  <h1>🧾 Simulador CBS / IBS<small>Calculadora da Reforma Tributária do Consumo</small></h1>
+  <h1>🧾 Simulador CBS / IBS<small>Calculadora da Reforma Tributária do Consumo · <b id="appVer">versão 5 (30/11/2026)</b></small></h1>
   <nav id="tabs">
     <button data-tab="simular" class="on">Simular</button>
     <button data-tab="consultar">Consultar</button>
@@ -899,16 +899,21 @@ function renderCmp(){
     h += `<div class="note" style="margin-top:10px"><b>Como ler:</b> mesmo valor de venda (${brl(gross)}) em todos os anos. A base da CBS/IBS de cada ano é refeita pela calculadora: o ICMS cai para 90%, 80%, 70% e 60% entre 2029 e 2032 e acaba em 2033; PIS/Cofins${f.itens.some(it => bcNum(it, 'ipi') > 0) ? ' e IPI' : ''} acabam em 2027. CBS e IBS são cobrados “por fora”.<br>
       <b>⚠️ Não inclui créditos:</b> no sistema novo, a CBS/IBS pagos nas compras viram crédito e abatem o que a empresa deve, o que não acontece no PIS/Cofins cumulativo (Lucro Presumido). O custo real depende de quanto a empresa compra de fornecedores que pagam CBS/IBS. Os percentuais de redução do ICMS seguem a regra geral; confirme com a contabilidade.</div>`;
   } else {
-    h += `<div class="scroll"><table><thead><tr><th>Ano</th><th>CBS</th><th>IBS</th><th>IS</th><th>Total</th><th>% base</th><th></th></tr></thead><tbody>`;
+    h += `<div class="alert warn" style="margin-top:4px"><b>Quer ver “hoje x sistema novo” (ICMS e PIS/Cofins ao lado da CBS/IBS)?</b>
+      Para isso o simulador precisa dos valores da nota. Abra o quadro <b style="display:inline">🧮 Monte a partir dos valores da nota</b> no item, preencha (ex.: produtos, frete, ICMS 18%, PIS + Cofins 3,65%) e clique em Comparar anos de novo.
+      <div style="margin-top:8px"><button class="btn" id="openBc" type="button">🧮 Preencher agora</button></div></div>
+    <div class="scroll"><table><thead><tr><th>Ano</th><th>CBS</th><th>IBS</th><th>IS</th><th>Total</th><th>% base</th><th></th></tr></thead><tbody>`;
     runs.forEach(r => {
       if (r.err) { h += `<tr><td>${r.y}</td><td class="err" colspan="6">${esc(r.err.body?.title || r.err.message)}</td></tr>`; return; }
       const s = r.s, carga = s.base ? (s.cbs + s.uf + s.mun + s.mono) / s.base * 100 : 0;
       h += `<tr class="${r.y === chosen ? 'now' : ''}"><td>${r.y}</td><td>${brl(s.cbs)}</td><td>${brl(s.uf + s.mun)}</td><td>${brl(s.is)}</td><td><b>${brl(s.total)}</b></td><td>${pct(carga)}</td>
         <td style="width:24%"><div class="cmp-bar">${seg(s.cbs, '--c-cbs', 'CBS')}${seg(s.uf + s.mun, '--c-uf', 'IBS')}${seg(s.is, '--c-is', 'IS')}</div></td></tr>`;
     });
-    h += `</tbody></table></div><div class="note" style="margin-top:10px">💡 Quer ver também os tributos de hoje (ICMS, PIS/Cofins) e o total em cada ano? Abra <b>“🧮 Monte a partir dos valores da nota”</b> no item, preencha e clique em Comparar anos de novo.</div>`;
+    h += `</tbody></table></div>`;
   }
   box.innerHTML = h;
+  const ob = $('#openBc');
+  if (ob) ob.onclick = () => { const det = $('#itens .item details.bc'); if (!det) return; det.open = true; det.scrollIntoView({ behavior: 'smooth', block: 'center' }); setTimeout(() => $('.bc-valorBem', det).focus(), 400); };
   const est = $('#ibsEst');
   if (est) est.addEventListener('change', () => { const n = num(est.value); if (!isNaN(n) && n >= 0 && n <= 100) { store.set('ibsEst', n); renderCmp(); } });
 }

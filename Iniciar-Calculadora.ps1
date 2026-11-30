@@ -30,6 +30,8 @@ $origem = Join-Path $PSScriptRoot "simulador.html"
 $temSimulador = $false
 if (Test-Path $origem) {
     $hashOrigem = (Get-FileHash $origem).Hash
+    # ?v=... faz o navegador baixar a versao nova (evita ficar com a copia antiga em cache)
+    $app = "$app" + "?v=" + $hashOrigem.Substring(0, 8)
     foreach ($pasta in @("src\main\resources\static", "target\classes\static")) {
         if ($pasta -like "target*" -and -not (Test-Path ".\target\classes")) { continue }
         $destino = Join-Path (Join-Path $projeto $pasta) "simulador.html"
@@ -42,6 +44,9 @@ if (Test-Path $origem) {
     $temSimulador = $true
 } else {
     Write-Host "Aviso: simulador.html nao esta ao lado deste script. Vou abrir o Swagger." -ForegroundColor Yellow
+}
+if ($temSimulador) {
+    Write-Host "Simulador versao: $((Select-String -Path $origem -Pattern 'vers.o [^<]+' -Encoding UTF8 | Select-Object -First 1).Matches.Value)" -ForegroundColor DarkGray
 }
 
 # 3. Se a calculadora ja estiver ligada, so abre o navegador
