@@ -798,45 +798,119 @@ async function suggestIS(el){
   saveDraft();
 }
 
-// ---------- Comparar anos ----------
+// ---------- Comparar anos (tributos atuais x tributos novos) ----------
+// Regras de transição (EC 132/2023 e LC 214/2025):
+//  - PIS/Cofins e IPI: até 2026 (IPI vai a zero em 2027, salvo exceções como a ZFM)
+//  - ICMS: integral até 2028; 90% em 2029, 80% em 2030, 70% em 2031, 60% em 2032; extinto em 2033
+//  - 2026: CBS 0,9% / IBS 0,1% de teste, compensáveis com PIS/Cofins (sem custo adicional)
+const ICMS_FATOR = y => y <= 2028 ? 1 : y >= 2033 ? 0 : [0.9, 0.8, 0.7, 0.6][y - 2029];
+const rd2 = v => Math.round(v * 100) / 100;
+const bcNum = (it, k) => { const n = num(it.bc?.[k]); return isNaN(n) ? 0 : n; };
+const hasBc = it => bcNum(it, 'valorBem') > 0;
+const grossOf = it => bcNum(it, 'valorBem') + bcNum(it, 'frete') + bcNum(it, 'demaisImportancias') - bcNum(it, 'descontoIncondicional') + bcNum(it, 'ipi');
+function oldTaxes(it, y){
+  const icms = rd2(bcNum(it, 'icms') * ICMS_FATOR(y));
+  const pc = y <= 2026 ? bcNum(it, 'pis') + bcNum(it, 'cofins') : 0;
+  const ipi = y <= 2026 ? bcNum(it, 'ipi') : 0;
+  return { icms, pc, ipi, total: icms + pc + ipi };
+}
+
 async function compareYears(f){
   const box = $('#cmp'); const btn = $('#cmpBtn');
   const chosen = +f.data.slice(0, 4);
-  const years = [...new Set([2026, 2027, 2029, 2033, chosen])].sort();
+  const years = [...new Set([2026, 2027, 2029, 2031, 2033, chosen])].sort();
+  const withOld = f.itens.some(hasBc);
   btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Comparando…';
   box.innerHTML = '';
   const runs = await Promise.all(years.map(async y => {
     const data = y + f.data.slice(4);
     const f2 = JSON.parse(JSON.stringify(f)); f2.data = data;
+    const old = { icms: 0, pc: 0, ipi: 0, total: 0 };
     try {
       if (y >= 2027) { const r = await refRates(data, ufCode(), f.mun); f2.aliq = { cbs: fmtIn(r.cbs), uf: fmtIn(r.uf), mun: fmtIn(r.mun) }; }
+      // Para itens montados pela DANFE, refaz a base de cada ano: o ICMS diminui e PIS/Cofins/IPI deixam de existir
+      await Promise.all(f2.itens.map(async it => {
+        if (!hasBc(it)) return;
+        const o = oldTaxes(it, y); old.icms += o.icms; old.pc += o.pc; old.ipi += o.ipi; old.total += o.total;
+        const body = { anoFatoGerador: y, valorBem: bcNum(it, 'valorBem') };
+        ['frete', 'demaisImportancias', 'descontoIncondicional'].forEach(k => { if (bcNum(it, k) > 0) body[k] = bcNum(it, k); });
+        if (o.icms > 0) body.icms = o.icms;
+        if (o.ipi > 0) body.ipi = o.ipi;
+        if (y <= 2026) { if (bcNum(it, 'pis') > 0) body.pis = bcNum(it, 'pis'); if (bcNum(it, 'cofins') > 0) body.cofins = bcNum(it, 'cofins'); }
+        const r = await api('/base-calculo/cbs-ibs-mercadorias', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        it.valor = String(num(r.baseCalculo));
+      }));
       const { errors, payload } = buildPayload(f2);
       if (errors.length) throw new ApiError(422, { title: errors[0][2] });
       const roc = await api('/regime-geral', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
-      return { y, s: summarize(roc) };
+      const s = summarize(roc);
+      const teste = y <= 2026; // CBS/IBS de teste, compensáveis
+      return { y, s, old, teste, total: old.total + (teste ? 0 : s.total), base: num(payload.itens.reduce((a, i) => a + (i.baseCalculo || 0), 0)) };
     } catch (e) { return { y, err: e }; }
   }));
   btn.disabled = false; btn.textContent = '📅 Comparar anos';
-  const max = Math.max(...runs.filter(r => r.s).map(r => r.s.total), 0.01);
-  const ok = runs.filter(r => r.s); const first = ok[0], last = ok[ok.length - 1];
-  const hasIS = ok.some(r => r.s.is);
-  let h = `<h3 style="font-size:14px;margin:20px 0 4px">📅 A mesma venda em anos diferentes</h3>
-    <p class="note" style="margin-top:4px">Mesmos itens, local e classificação; só muda a data (mesmo dia/mês) e as alíquotas de referência de cada ano. A calculadora mostra apenas os tributos novos (CBS, IBS e IS). ICMS, ISS, PIS e Cofins, que vão sendo extintos, não entram na conta.</p>
-    <div class="scroll"><table><thead><tr><th>Ano</th><th>CBS</th><th>IBS</th>${hasIS ? '<th>IS</th>' : ''}<th>Total</th><th>% base</th><th></th></tr></thead><tbody>`;
-  runs.forEach(r => {
-    if (r.err) { h += `<tr><td>${r.y}</td><td class="err" colspan="${hasIS ? 6 : 5}">${esc(r.err.body?.title || r.err.message)}${r.err.body?.detail && r.err.body.detail !== r.err.body.title ? ' — ' + esc(stripHtml(r.err.body.detail)) : ''}</td></tr>`; return; }
-    const s = r.s, ibs = s.uf + s.mun, carga = s.base ? (s.cbs + ibs + s.mono) / s.base * 100 : 0;
-    const seg = (v, c) => v > 0 ? `<div style="width:${v / max * 100}%;background:var(${c})"></div>` : '';
-    h += `<tr class="${r.y === chosen ? 'now' : ''}"><td>${r.y}</td><td>${brl(s.cbs)}</td><td>${brl(ibs)}</td>${hasIS ? `<td>${brl(s.is)}</td>` : ''}<td><b>${brl(s.total)}</b></td><td>${pct(carga)}</td>
-      <td style="width:28%"><div class="cmp-bar">${seg(s.cbs, '--c-cbs')}${seg(s.uf, '--c-uf')}${seg(s.mun, '--c-mun')}${seg(s.is, '--c-is')}</div></td></tr>`;
-  });
-  h += '</tbody></table></div>';
-  if (first && last && first !== last) {
-    const diff = last.s.total - first.s.total;
-    h += `<p style="font-size:13.5px;margin:10px 0 0">De <b>${first.y}</b> para <b>${last.y}</b> os tributos novos ${diff >= 0 ? 'sobem' : 'caem'} <b>${brl(Math.abs(diff))}</b>${first.s.total ? ` (${first.s.total ? (last.s.total / first.s.total).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) : ''}× o valor de ${first.y})` : ''}.</p>`;
+  lastCmp = { f, runs, chosen, withOld };
+  renderCmp();
+  box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+// IBS: as alíquotas definitivas ainda não foram fixadas; a transição aplica 10%, 20%, 30%, 40% (2029-2032) e 100% (2033)
+let lastCmp = null;
+const IBS_FASE = y => y >= 2033 ? 1 : y >= 2029 ? (y - 2028) / 10 : 0;
+function renderCmp(){
+  const { f, runs, chosen, withOld } = lastCmp; const box = $('#cmp');
+  const gross = f.itens.filter(hasBc).reduce((a, it) => a + grossOf(it), 0);
+  const ok = runs.filter(r => r.s);
+  const max = Math.max(...ok.map(r => withOld ? r.old.total + r.s.total : r.s.total), 0.01);
+  const seg = (v, c, t) => v > 0 ? `<div title="${esc(t)}: ${brl(v)}" style="width:${v / max * 100}%;background:var(${c})"></div>` : '';
+  const ibsEst = store.get('ibsEst', 17.7);
+  const provisional = ok.some(r => r.y >= 2029 && r.base > 0 && (r.s.uf + r.s.mun) / r.base < 0.01);
+  ok.forEach(r => { r.est = provisional && r.y >= 2029 ? r.total - (r.s.uf + r.s.mun) + rd2(r.base * ibsEst / 100 * IBS_FASE(r.y)) : r.total; });
+  const cols = (withOld ? 6 : 5) + (provisional && withOld ? 1 : 0);
+
+  let h = `<h3 style="font-size:14px;margin:20px 0 4px">📅 ${withOld ? 'Hoje x sistema novo: a mesma venda ano a ano' : 'A mesma venda em anos diferentes'}</h3>`;
+  if (withOld) {
+    h += `<div class="scroll"><table><thead><tr><th>Ano</th><th>Atuais<br><small>ICMS + PIS/Cofins${f.itens.some(it => bcNum(it, 'ipi') > 0) ? ' + IPI' : ''}</small></th><th>Novos<br><small>CBS + IBS${ok.some(r => r.s.is) ? ' + IS' : ''}</small></th><th>Total</th><th>% da<br>operação</th>${provisional ? '<th style="color:var(--warn)">Total com<br>IBS estimado</th>' : ''}<th></th></tr></thead><tbody>`;
+    runs.forEach(r => {
+      if (r.err) { h += `<tr><td>${r.y}</td><td class="err" colspan="${cols - 1}">${esc(r.err.body?.title || r.err.message)}${r.err.body?.detail && r.err.body.detail !== r.err.body.title ? ' — ' + esc(stripHtml(r.err.body.detail)) : ''}</td></tr>`; return; }
+      const oldTip = [r.old.icms ? `ICMS ${brl(r.old.icms)}${ICMS_FATOR(r.y) < 1 ? ` (${Math.round(ICMS_FATOR(r.y) * 100)}% do atual)` : ''}` : '', r.old.pc ? `PIS/Cofins ${brl(r.old.pc)}` : '', r.old.ipi ? `IPI ${brl(r.old.ipi)}` : ''].filter(Boolean).join(' · ') || 'extintos';
+      h += `<tr class="${r.y === chosen ? 'now' : ''}"><td>${r.y}</td>
+        <td title="${esc(oldTip)}">${r.old.total ? brl(r.old.total) : '<span style="color:var(--muted)">—</span>'}</td>
+        <td>${r.teste ? `<span style="color:var(--muted)" title="Em 2026 a CBS/IBS é de teste e compensável com PIS/Cofins">${brl(r.s.total)}<br><small>teste · compensável</small></span>` : brl(r.s.total)}</td>
+        <td><b>${brl(r.total)}</b></td><td>${gross ? pct(r.total / gross * 100, 1) : '—'}</td>
+        ${provisional ? `<td style="color:var(--warn)">${r.y >= 2029 ? `<b>${brl(r.est)}</b><br><small>${gross ? pct(r.est / gross * 100, 1) : ''}</small>` : '='}</td>` : ''}
+        <td style="width:24%"><div class="cmp-bar">${seg(r.old.icms, '--c-mun', 'ICMS')}${seg(r.old.pc + r.old.ipi, '--c-uf', 'PIS/Cofins/IPI')}${r.teste ? '' : seg(r.s.cbs + r.s.uf + r.s.mun + r.s.mono, '--c-cbs', 'CBS + IBS') + seg(r.s.is, '--c-is', 'Imposto Seletivo')}</div></td></tr>`;
+    });
+    h += `</tbody></table></div>
+      <div class="legend"><span><i style="background:var(--c-mun)"></i>ICMS</span><span><i style="background:var(--c-uf)"></i>PIS/Cofins${f.itens.some(it => bcNum(it, 'ipi') > 0) ? '/IPI' : ''}</span><span><i style="background:var(--c-cbs)"></i>CBS + IBS</span>${ok.some(r => r.s.is) ? '<span><i style="background:var(--c-is)"></i>Imposto Seletivo</span>' : ''}</div>`;
+    const a = ok[0], z = ok[ok.length - 1];
+    if (a && z && a !== z && gross) {
+      const d = z.total - a.total;
+      h += `<p style="font-size:13.5px;margin:12px 0 0">Em <b>${a.y}</b> esta venda carrega <b>${brl(a.total)}</b> de tributos (${pct(a.total / gross * 100, 1)} da operação). Em <b>${z.y}</b>, <b>${brl(z.total)}</b> (${pct(z.total / gross * 100, 1)}): ${d >= 0 ? 'aumento' : 'redução'} de <b>${brl(Math.abs(d))}</b> antes dos créditos, <i>com as tabelas atuais da calculadora</i>.</p>`;
+      if (provisional) {
+        const de = z.est - a.total;
+        h += `<p style="font-size:13.5px;margin:6px 0 0;color:var(--warn)">➜ Com o IBS completo estimado em ${pct(ibsEst, 1)}, em <b>${z.y}</b> seriam cerca de <b>${brl(z.est)}</b> (${pct(z.est / gross * 100, 1)}): ${de >= 0 ? 'aumento' : 'redução'} de <b>${brl(Math.abs(de))}</b> antes dos créditos.</p>`;
+      }
+    }
+    if (provisional) h += `<div class="alert warn" style="margin-top:12px"><b>⚠️ O IBS depois de 2028 ainda é provisório nas tabelas</b>
+      As alíquotas definitivas do IBS ainda não foram fixadas, e a calculadora usa valores provisórios (cerca de 0,1% somando estadual e municipal). Por isso a coluna <b style="display:inline">Total com IBS estimado</b> aplica uma estimativa do IBS completo de
+      <input id="ibsEst" inputmode="decimal" value="${fmtIn(ibsEst)}" style="width:58px;padding:2px 6px;border-radius:6px;border:1px solid var(--line);background:var(--panel)">%
+      (estimativa do Ministério da Fazenda; altere se quiser), de forma gradual: 10% dela em 2029, 20% em 2030, 30% em 2031, 40% em 2032 e 100% em 2033.</div>`;
+    h += `<div class="note" style="margin-top:10px"><b>Como ler:</b> mesmo valor de venda (${brl(gross)}) em todos os anos. A base da CBS/IBS de cada ano é refeita pela calculadora: o ICMS cai para 90%, 80%, 70% e 60% entre 2029 e 2032 e acaba em 2033; PIS/Cofins${f.itens.some(it => bcNum(it, 'ipi') > 0) ? ' e IPI' : ''} acabam em 2027. CBS e IBS são cobrados “por fora”.<br>
+      <b>⚠️ Não inclui créditos:</b> no sistema novo, a CBS/IBS pagos nas compras viram crédito e abatem o que a empresa deve, o que não acontece no PIS/Cofins cumulativo (Lucro Presumido). O custo real depende de quanto a empresa compra de fornecedores que pagam CBS/IBS. Os percentuais de redução do ICMS seguem a regra geral; confirme com a contabilidade.</div>`;
+  } else {
+    h += `<div class="scroll"><table><thead><tr><th>Ano</th><th>CBS</th><th>IBS</th><th>IS</th><th>Total</th><th>% base</th><th></th></tr></thead><tbody>`;
+    runs.forEach(r => {
+      if (r.err) { h += `<tr><td>${r.y}</td><td class="err" colspan="6">${esc(r.err.body?.title || r.err.message)}</td></tr>`; return; }
+      const s = r.s, carga = s.base ? (s.cbs + s.uf + s.mun + s.mono) / s.base * 100 : 0;
+      h += `<tr class="${r.y === chosen ? 'now' : ''}"><td>${r.y}</td><td>${brl(s.cbs)}</td><td>${brl(s.uf + s.mun)}</td><td>${brl(s.is)}</td><td><b>${brl(s.total)}</b></td><td>${pct(carga)}</td>
+        <td style="width:24%"><div class="cmp-bar">${seg(s.cbs, '--c-cbs', 'CBS')}${seg(s.uf + s.mun, '--c-uf', 'IBS')}${seg(s.is, '--c-is', 'IS')}</div></td></tr>`;
+    });
+    h += `</tbody></table></div><div class="note" style="margin-top:10px">💡 Quer ver também os tributos de hoje (ICMS, PIS/Cofins) e o total em cada ano? Abra <b>“🧮 Monte a partir dos valores da nota”</b> no item, preencha e clique em Comparar anos de novo.</div>`;
   }
   box.innerHTML = h;
-  box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  const est = $('#ibsEst');
+  if (est) est.addEventListener('change', () => { const n = num(est.value); if (!isNaN(n) && n >= 0 && n <= 100) { store.set('ibsEst', n); renderCmp(); } });
 }
 
 // ---------- Histórico ----------

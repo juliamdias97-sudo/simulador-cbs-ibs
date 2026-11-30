@@ -10,7 +10,7 @@ Uma tela simples e amigável para a **Calculadora de Tributos da Reforma Tribut�
 - **Aviso de alíquota fora da regra de 2026**: se a tabela da calculadora aplicar algo diferente de CBS 0,9% / IBS 0,1% em 2026 (como acontece em versões de teste), o resultado avisa e mostra o valor pela regra legal.
 - **Alíquotas nominais (2027+)** preenchidas com as alíquotas de referência oficiais. Você pode editar.
 - **Resultado explicado**: total, divisão CBS / IBS estadual / IBS municipal / IS, valores por item e a memória de cálculo ("Por que esse valor?").
-- **📅 Comparar anos**: a mesma venda em 2026, 2027, 2029 e 2033, lado a lado.
+- **📅 Comparar anos (hoje x sistema novo)**: a mesma venda em 2026, 2027, 2029, 2031 e 2033, com os tributos atuais (ICMS reduzido gradualmente de 2029 a 2032, PIS/Cofins até 2026) ao lado da CBS/IBS. A base de cada ano é refeita pela calculadora. Como as alíquotas do IBS depois de 2028 ainda são provisórias nas tabelas, há uma coluna extra com o IBS completo estimado (17,7% por padrão, editável). Não considera créditos das compras.
 - **Consultar**: alíquotas ano a ano para o município, consulta de NCM/NBS e de cClassTrib.
 - Gera **XML** (NF-e, NFC-e, CT-e…), copia o resumo, baixa o JSON e guarda o histórico das últimas simulações.
 - Mensagens de erro em português claro, com dica de como resolver.
