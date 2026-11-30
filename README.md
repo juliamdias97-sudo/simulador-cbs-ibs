@@ -6,6 +6,8 @@ Uma tela simples e amigável para a **Calculadora de Tributos da Reforma Tribut�
 
 - **Simular**: formulário em 2 passos (quando/onde e o que está sendo vendido), com listas de UF, município, CST e classificação tributária com descrição.
 - **Descrição automática do NCM/NBS** enquanto você digita. Quando o produto paga **Imposto Seletivo**, o app já sugere a CST/classificação do IS e a base de cálculo.
+- **Montar a base a partir da DANFE**: digite valor dos produtos, frete, ICMS, IPI, PIS e Cofins como estão na nota. A calculadora calcula a base de cálculo e preenche o campo "Valor". Os campos de tributos extintos são desligados a partir do ano em que deixam de existir (PIS/Cofins em 2027, ICMS em 2033).
+- **Aviso de alíquota fora da regra de 2026**: se a tabela da calculadora aplicar algo diferente de CBS 0,9% / IBS 0,1% em 2026 (como acontece em versões de teste), o resultado avisa e mostra o valor pela regra legal.
 - **Alíquotas nominais (2027+)** preenchidas com as alíquotas de referência oficiais. Você pode editar.
 - **Resultado explicado**: total, divisão CBS / IBS estadual / IBS municipal / IS, valores por item e a memória de cálculo ("Por que esse valor?").
 - **📅 Comparar anos**: a mesma venda em 2026, 2027, 2029 e 2033, lado a lado.

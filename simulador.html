@@ -66,9 +66,19 @@ main{max-width:1280px;margin:0 auto;padding:20px 24px 60px}
 .item-h input.desc:focus{border-bottom-color:var(--accent)}
 .icon{background:transparent;color:var(--muted);padding:4px 8px;font-size:15px}
 .icon:hover{color:var(--ink);background:var(--soft)}
-details.is{margin-top:6px;border-top:1px dashed var(--line);padding-top:10px}
-details.is summary{cursor:pointer;font-size:13px;color:var(--muted);font-weight:600}
-details.is[open] summary{margin-bottom:10px}
+details.is,details.bc{margin-top:6px;border-top:1px dashed var(--line);padding-top:10px}
+details.is summary,details.bc summary{cursor:pointer;font-size:13px;color:var(--muted);font-weight:600}
+details.is[open] summary,details.bc[open] summary{margin-bottom:10px}
+details.bc{margin:0 0 12px}
+details.bc summary{color:var(--accent)}
+.bc-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+@media (max-width:640px){.bc-grid{grid-template-columns:1fr 1fr}}
+.bc-grid .f label{font-size:12px}
+.bc-grid .f label .sg{display:inline-block;width:14px;font-weight:800}
+.bc-grid .f label .sg.p{color:var(--ok)} .bc-grid .f label .sg.m{color:var(--err)}
+.bc-grid input:disabled{opacity:.45}
+.formula{font-size:12.5px;margin-top:8px;color:var(--muted);font-variant-numeric:tabular-nums}
+.formula b{color:var(--ink)}
 .add{width:100%;padding:12px;background:transparent;border:1.5px dashed var(--line);color:var(--accent);font-weight:600}
 .add:hover{background:var(--accent-soft)}
 .primary{background:var(--accent);color:var(--accent-ink);padding:14px 22px;font-weight:700;font-size:16px;width:100%}
@@ -234,6 +244,20 @@ td.err{color:var(--err);white-space:normal;text-align:left;font-size:12.5px}
       <div class="f"><label>Qtd.</label><input class="qtd" inputmode="decimal" value="1"></div>
       <div class="f"><label>Unidade</label><input class="un" value="UN" maxlength="6"></div>
     </div>
+    <details class="bc">
+      <summary>🧮 Não sabe a base? Monte a partir dos valores da nota (DANFE)</summary>
+      <div class="bc-grid">
+        <div class="f"><label><span class="sg p">+</span>Valor dos produtos</label><input class="bc-valorBem" inputmode="decimal" placeholder="0,00"></div>
+        <div class="f"><label><span class="sg p">+</span>Frete</label><input class="bc-frete" inputmode="decimal" placeholder="0,00"></div>
+        <div class="f"><label><span class="sg p">+</span>Seguro e outras despesas</label><input class="bc-demaisImportancias" inputmode="decimal" placeholder="0,00"></div>
+        <div class="f"><label><span class="sg m">−</span>Desconto</label><input class="bc-descontoIncondicional" inputmode="decimal" placeholder="0,00"></div>
+        <div class="f"><label><span class="sg m">−</span>Valor do ICMS</label><input class="bc-icms" inputmode="decimal" placeholder="0,00"></div>
+        <div class="f"><label><span class="sg m">−</span>Valor do IPI</label><input class="bc-ipi" inputmode="decimal" placeholder="0,00"></div>
+        <div class="f"><label><span class="sg m">−</span>Valor do PIS</label><input class="bc-pis" inputmode="decimal" placeholder="0,00"></div>
+        <div class="f"><label><span class="sg m">−</span>Valor da Cofins</label><input class="bc-cofins" inputmode="decimal" placeholder="0,00"></div>
+      </div>
+      <div class="formula bcOut">Copie os valores do quadro “Cálculo do imposto” da DANFE. A calculadora monta a base e preenche o campo <b>Valor</b> sozinha.</div>
+    </details>
     <div class="row">
       <div class="f"><label>Situação tributária (CST)</label><select class="cst"></select></div>
       <div class="f" style="grid-column:span 2"><label>Classificação tributária</label><select class="ccl"></select><div class="hint cclHint"></div></div>
@@ -447,6 +471,46 @@ function addItem(st = {}){
   $('.isadr', el).value = st.isadr || '';
   if (st.iscst) $('details.is', el).open = true;
 
+  // Assistente de base de cálculo (usa o serviço oficial /base-calculo/cbs-ibs-mercadorias)
+  const BC = [['valorBem', '+'], ['frete', '+'], ['demaisImportancias', '+'], ['descontoIncondicional', '−'], ['icms', '−'], ['ipi', '−'], ['pis', '−'], ['cofins', '−']];
+  const bcSt = st.bc || {};
+  BC.forEach(([k]) => $(`.bc-${k}`, el).value = bcSt[k] || '');
+  if (bcSt.valorBem) $('details.bc', el).open = true;
+  const bcOut = $('.bcOut', el);
+  const calcBc = debounce(async () => {
+    const year = +($('#data').value || today()).slice(0, 4);
+    const body = { anoFatoGerador: year }; const terms = [];
+    BC.forEach(([k, sg]) => {
+      const inp = $(`.bc-${k}`, el); if (inp.disabled) return;
+      const n = num(inp.value);
+      if (!isNaN(n) && n > 0) { body[k] = n; terms.push((terms.length ? ` ${sg} ` : (sg === '−' ? '− ' : '')) + n.toLocaleString('pt-BR', { minimumFractionDigits: 2 })); }
+    });
+    if (!body.valorBem) return;
+    bcOut.innerHTML = '<span class="spin"></span>';
+    try {
+      const r = await api('/base-calculo/cbs-ibs-mercadorias', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      const v = num(r.baseCalculo);
+      $('.valor', el).value = v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      $('.valor', el).closest('.f').classList.remove('bad');
+      bcOut.innerHTML = `${esc(terms.join(''))} = <b>${brl(v)}</b> · calculado pela calculadora e copiado para o campo Valor ✓`;
+      saveDraft();
+    } catch (e) {
+      bcOut.innerHTML = `<span style="color:var(--err)">✕ ${esc(stripHtml(e.body.detail || e.message))}</span>`;
+    }
+  }, 500);
+  el.updateBcYear = () => {
+    const year = +($('#data').value || today()).slice(0, 4);
+    const off = { pis: year >= 2027 ? 2027 : 0, cofins: year >= 2027 ? 2027 : 0, icms: year >= 2033 ? 2033 : 0 };
+    Object.entries(off).forEach(([k, y]) => {
+      const i = $(`.bc-${k}`, el); i.disabled = !!y;
+      i.placeholder = y ? `extinto em ${y}` : '0,00';
+      i.title = y ? `Este tributo não existe mais a partir de ${y}` : '';
+    });
+    calcBc();
+  };
+  BC.forEach(([k]) => $(`.bc-${k}`, el).addEventListener('input', calcBc));
+  el.updateBcYear();
+
   // Descrição oficial do NCM/NBS ao digitar
   const hint = $('.codHint', el);
   const lookupCode = debounce(async () => {
@@ -457,7 +521,8 @@ function addItem(st = {}){
     hint.innerHTML = '<span class="spin"></span>';
     try {
       const r = await api(`/dados-abertos/${k}?${k}=${c}&data=${$('#data').value}`);
-      const d = stripHtml(r.subitem || r.item || r.subposicao || r.posicao || r.descricao || '');
+      // Pula níveis genéricos ("Outros", "Outras") e mostra a primeira descrição que diz algo
+      const d = stripHtml([r.subitem, r.item, r.subposicao, r.posicao, r.descricao].find(x => x && !/^\s*(outr[oa]s|-+)\s*\.?\s*$/i.test(stripHtml(x))) || r.posicao || '');
       hint.className = 'hint codHint ' + (r.tributadoPeloImpostoSeletivo ? 'warn' : 'ok');
       hint.textContent = (r.tributadoPeloImpostoSeletivo ? '⚠️ Sujeito a Imposto Seletivo · ' : '✓ ') + d;
       hint.title = [r.capitulo, r.posicao, r.subposicao, r.item, r.subitem].filter(Boolean).map(stripHtml).join(' › ');
@@ -493,7 +558,8 @@ function readItem(el){
   return { kind: el.dataset.kind, desc: $('.desc', el).value, cod: $('.cod', el).value, valor: $('.valor', el).value,
     qtd: $('.qtd', el).value, un: $('.un', el).value, cst: $('.cst', el).value, ccl: $('.ccl', el).value,
     iscst: $('.iscst', el).value, isccl: $('.isccl', el).value, isbase: $('.isbase', el).value, isinf: $('.isinf', el).value,
-    isadv: $('.isadv', el).value, isadr: $('.isadr', el).value };
+    isadv: $('.isadv', el).value, isadr: $('.isadr', el).value,
+    bc: Object.fromEntries($$('input[class^="bc-"]', el).map(i => [i.className.slice(3), i.value])) };
 }
 $('#addItem').onclick = () => { const el = addItem(); $('.cod', el).focus(); saveDraft(); };
 
@@ -523,6 +589,7 @@ $('#data').addEventListener('change', async () => {
     fillCst($('.iscst', el), $('.isccl', el), 'is', items[i].iscst, items[i].isccl);
     $('.isAliq', el).hidden = !needsNominal();
     el.lookupCode && el.lookupCode();
+    el.updateBcYear && el.updateBcYear();
   });
   saveDraft();
 });
@@ -616,7 +683,20 @@ function renderResult(roc, f){
     <div class="bar">${parts.map(([l, v, c]) => v > 0 ? `<div title="${l}: ${brl(v)}" style="width:${v / s.total * 100}%;background:var(${c})"></div>` : '').join('')}</div>
     <div class="legend">${parts.map(([l, , c]) => `<span><i style="background:var(${c})"></i>${l}</span>`).join('')}</div>`;
   if (s.credPres) h += `<div class="alert warn" style="margin-top:12px">Crédito presumido gerado: <b style="display:inline">${brl(s.credPres)}</b></div>`;
-  if (f.data < '2027-01-01') h += `<div class="note" style="margin-top:12px">ℹ️ Em 2026 a CBS (0,9%) e o IBS (0,1%) são de teste: o valor é destacado no documento, mas pode ser compensado com PIS/Cofins.</div>`;
+  if (f.data < '2027-01-01') {
+    // Confere se as alíquotas aplicadas batem com a regra legal de 2026 (LC 214/2025: CBS 0,9% e IBS 0,1%)
+    const gs = (roc.objetos || []).map(o => o.tribCalc?.IBSCBS?.gIBSCBS).filter(g => g && g.gCBS && !g.gCBS.gRed && !g.gIBSUF?.gRed);
+    const off = gs.find(g => Math.abs(num(g.gCBS.pCBS) - 0.9) > 0.001 || Math.abs(num(g.gIBSUF?.pIBSUF) - 0.1) > 0.001);
+    if (off) {
+      const expected = gs.reduce((a, g) => a + Math.round(num(g.vBC) * 0.9) / 100 + Math.round(num(g.vBC) * 0.1) / 100, 0);
+      h += `<div class="alert warn" style="margin-top:12px"><b>⚠️ Alíquotas diferentes da regra de 2026</b>
+        As tabelas desta calculadora aplicaram <b style="display:inline">CBS ${pct(num(off.gCBS.pCBS))}</b> e <b style="display:inline">IBS estadual ${pct(num(off.gIBSUF?.pIBSUF))}</b> em ${new Date(f.data + 'T12:00').toLocaleDateString('pt-BR')}.
+        Pela LC 214/2025, 2026 inteiro é ano de teste, com CBS de 0,9% e IBS de 0,1%. Pela regra legal, esta simulação daria cerca de <b style="display:inline">${brl(expected)}</b>.
+        <div class="tip">💡 Isso acontece em versões de teste/homologação, que antecipam as tabelas de 2027. Para ver a regra de 2026, use uma data anterior (ex.: outubro/2026) ou atualize a calculadora.</div></div>`;
+    } else {
+      h += `<div class="note" style="margin-top:12px">ℹ️ Em 2026 a CBS (0,9%) e o IBS (0,1%) são de teste: o valor é destacado no documento, mas pode ser compensado com PIS/Cofins.</div>`;
+    }
+  }
 
   h += `<h3 style="font-size:14px;margin:18px 0 0">Por item</h3>`;
   (roc.objetos || []).forEach(o => {
