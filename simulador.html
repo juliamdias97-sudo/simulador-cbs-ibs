@@ -77,6 +77,9 @@ details.bc summary{color:var(--accent)}
 .bc-grid .f label .sg{display:inline-block;width:14px;font-weight:800}
 .bc-grid .f label .sg.p{color:var(--ok)} .bc-grid .f label .sg.m{color:var(--err)}
 .bc-grid input:disabled{opacity:.45}
+.bc-grid input[readonly]{background:transparent;border-style:dashed}
+.bc-rates{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:10px;padding:10px;border-radius:10px;background:var(--soft)}
+@media (max-width:640px){.bc-rates{grid-template-columns:1fr}}
 .formula{font-size:12.5px;margin-top:8px;color:var(--muted);font-variant-numeric:tabular-nums}
 .formula b{color:var(--ink)}
 .add{width:100%;padding:12px;background:transparent;border:1.5px dashed var(--line);color:var(--accent);font-weight:600}
@@ -246,6 +249,10 @@ td.err{color:var(--err);white-space:normal;text-align:left;font-size:12.5px}
     </div>
     <details class="bc">
       <summary>🧮 Não sabe a base? Monte a partir dos valores da nota (DANFE)</summary>
+      <div class="bc-rates">
+        <div class="f"><label>ICMS (%) <small style="font-weight:400;color:var(--muted)">opcional</small></label><input class="bc-rIcms" inputmode="decimal" placeholder="ex: 18"><div class="hint">Calcula o ICMS sobre produtos + frete + despesas − desconto. Operação interna em SP: 18%.</div></div>
+        <div class="f"><label>PIS + Cofins (%) <small style="font-weight:400;color:var(--muted)">opcional</small></label><input class="bc-rPc" inputmode="decimal" placeholder="ex: 3,65" list="pcList"><div class="hint">3,65 = Lucro Presumido (0,65 + 3,00) · 9,25 = Lucro Real (1,65 + 7,60). Base sem o ICMS.</div></div>
+      </div>
       <div class="bc-grid">
         <div class="f"><label><span class="sg p">+</span>Valor dos produtos</label><input class="bc-valorBem" inputmode="decimal" placeholder="0,00"></div>
         <div class="f"><label><span class="sg p">+</span>Frete</label><input class="bc-frete" inputmode="decimal" placeholder="0,00"></div>
@@ -282,6 +289,7 @@ td.err{color:var(--err);white-space:normal;text-align:left;font-size:12.5px}
   </div>
 </template>
 
+<datalist id="pcList"><option value="3,65">Lucro Presumido (cumulativo)</option><option value="9,25">Lucro Real (não cumulativo)</option></datalist>
 <div class="toast" id="toast"></div>
 
 <script>
@@ -475,9 +483,28 @@ function addItem(st = {}){
   const BC = [['valorBem', '+'], ['frete', '+'], ['demaisImportancias', '+'], ['descontoIncondicional', '−'], ['icms', '−'], ['ipi', '−'], ['pis', '−'], ['cofins', '−']];
   const bcSt = st.bc || {};
   BC.forEach(([k]) => $(`.bc-${k}`, el).value = bcSt[k] || '');
+  $('.bc-rIcms', el).value = bcSt.rIcms || ''; $('.bc-rPc', el).value = bcSt.rPc || '';
   if (bcSt.valorBem) $('details.bc', el).open = true;
   const bcOut = $('.bcOut', el);
+  const r2 = v => Math.round(v * 100) / 100;
+  const fmt2 = v => v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const applyRates = () => {
+    const val = k => { const n = num($(`.bc-${k}`, el).value); return isNaN(n) ? 0 : n; };
+    const gross = val('valorBem') + val('frete') + val('demaisImportancias') - val('descontoIncondicional');
+    const iIcms = $('.bc-icms', el), iPis = $('.bc-pis', el), iCof = $('.bc-cofins', el);
+    const rI = num($('.bc-rIcms', el).value), rP = num($('.bc-rPc', el).value);
+    const useI = !isNaN(rI) && !iIcms.disabled && gross > 0;
+    iIcms.readOnly = useI; if (useI) iIcms.value = fmt2(r2(gross * rI / 100));
+    const useP = !isNaN(rP) && !iPis.disabled && gross > 0;
+    iPis.readOnly = iCof.readOnly = useP;
+    if (useP) {
+      const split = Math.abs(rP - 9.25) < 1e-9 ? [1.65, 7.6] : Math.abs(rP - 3.65) < 1e-9 ? [0.65, 3] : [rP * 0.65 / 3.65, rP * 3 / 3.65];
+      const basePc = gross - (iIcms.disabled ? 0 : val('icms'));
+      iPis.value = fmt2(r2(basePc * split[0] / 100)); iCof.value = fmt2(r2(basePc * split[1] / 100));
+    }
+  };
   const calcBc = debounce(async () => {
+    applyRates();
     const year = +($('#data').value || today()).slice(0, 4);
     const body = { anoFatoGerador: year }; const terms = [];
     BC.forEach(([k, sg]) => {
@@ -506,9 +533,13 @@ function addItem(st = {}){
       i.placeholder = y ? `extinto em ${y}` : '0,00';
       i.title = y ? `Este tributo não existe mais a partir de ${y}` : '';
     });
+    $('.bc-rIcms', el).disabled = year >= 2033; $('.bc-rPc', el).disabled = year >= 2027;
+    $('.bc-rIcms', el).placeholder = year >= 2033 ? 'extinto em 2033' : 'ex: 18';
+    $('.bc-rPc', el).placeholder = year >= 2027 ? 'extintos em 2027' : 'ex: 3,65';
     calcBc();
   };
   BC.forEach(([k]) => $(`.bc-${k}`, el).addEventListener('input', calcBc));
+  ['.bc-rIcms', '.bc-rPc'].forEach(c => $(c, el).addEventListener('input', calcBc));
   el.updateBcYear();
 
   // Descrição oficial do NCM/NBS ao digitar
