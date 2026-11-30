@@ -13,17 +13,24 @@ Uma tela simples e amigável para a **Calculadora de Tributos da Reforma Tribut�
 - Gera **XML** (NF-e, NFC-e, CT-e…), copia o resumo, baixa o JSON e guarda o histórico das últimas simulações.
 - Mensagens de erro em português claro, com dica de como resolver.
 
-## Como instalar
+## Como instalar (passo a passo)
 
-1. Copie `simulador.html` e `Iniciar-Calculadora.ps1` para a pasta do projeto da calculadora (onde está o `mvnw.cmd`).
-2. Rode `Iniciar-Calculadora.ps1` (botão direito → *Executar com PowerShell*).
-3. O navegador abre sozinho em `http://localhost:8080/api/simulador.html`.
+1. Baixe o arquivo **simulador-cbs-ibs.zip**. No GitHub: botão verde **Code** → **Download ZIP**.
+2. Clique com o botão direito no ZIP → **Extrair tudo…**
+3. Abra a pasta extraída e **copie todos os arquivos** de dentro dela.
+4. Abra a pasta da calculadora (`Documentos\calculadora-rtc-regime-regular`, onde está o arquivo `mvnw.cmd`) e **cole** os arquivos lá.
+5. Dê **dois cliques** em **`LIGAR-CALCULADORA.bat`**.
+6. Uma janela preta abre. **Não feche**: ela é a calculadora funcionando. Quando estiver pronta, o navegador abre sozinho no simulador.
 
-O script copia o simulador para `src/main/resources/static` (e para `target/classes/static`, se existir), assim a própria calculadora serve a página. Isso é necessário porque a API não aceita chamadas de outros endereços (CORS).
+Se o Windows mostrar "O Windows protegeu o computador", clique em **Mais informações** → **Executar assim mesmo**.
+
+Para desligar: clique na janela preta e aperte **Ctrl + C**.
+
+> Por que copiar para a pasta da calculadora? A própria calculadora precisa servir a página, porque ela não aceita chamadas de outros endereços (CORS). O script faz isso sozinho.
 
 ## Usar em equipe (outros computadores da rede)
 
-1. No computador que roda a calculadora, execute **uma vez** `Liberar-Acesso-Rede.ps1`. Ele pede permissão de administrador e abre a porta 8080 **somente em redes privadas**.
+1. No computador que roda a calculadora, dê dois cliques **uma vez** em `Liberar-Acesso-Rede.bat`. Ele pede permissão de administrador e abre a porta 8080 **somente em redes privadas**.
 2. O script mostra o endereço para a equipe, por exemplo `http://192.168.0.15:8080/api/simulador.html`.
 3. Para desfazer: `powershell -File .\Liberar-Acesso-Rede.ps1 -Remover`.
 
